@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>틱텍토 — Game Hub</title>
+<link rel="stylesheet" href="../shared.css">
+<style>
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.player-indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  flex: 1;
+  transition: border-color 0.2s;
+}
+.player-indicator.active { border-color: var(--player-color); }
+.player-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--player-color);
+}
+.score-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 50px;
+}
+.score-num { font-size: 1.3rem; font-weight: 700; }
+.score-lbl { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 380px;
+  width: 100%;
+  margin: 0 auto;
+}
+.cell {
+  aspect-ratio: 1;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: clamp(2rem, 8vw, 3.2rem);
+  font-weight: 700;
+  transition: background 0.12s, border-color 0.12s, transform 0.1s;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cell:hover:not(.taken) { background: var(--surface); border-color: var(--border2); transform: scale(1.03); }
+.cell.taken { cursor: default; }
+.cell.x { color: #7c6dfa; }
+.cell.o { color: #fa6d9a; }
+.cell.win { background: rgba(109,250,188,0.1); border-color: #6dfabc; }
+
+.action-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  max-width: 380px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-header">
+    <a href="../index.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      홈
+    </a>
+    <span class="page-title">틱텍토</span>
+  </div>
+
+  <div class="card" style="max-width:460px">
+    <!-- Setup -->
+    <div id="setup">
+      <div style="margin-bottom:16px">
+        <label class="label">플레이어 1 이름 (X)</label>
+        <input class="input" id="p1name" placeholder="플레이어 1" maxlength="12">
+      </div>
+      <div style="margin-bottom:24px">
+        <label class="label">플레이어 2 이름 (O)</label>
+        <input class="input" id="p2name" placeholder="플레이어 2" maxlength="12">
+      </div>
+      <button class="btn btn-primary btn-full" onclick="startGame()">게임 시작</button>
+    </div>
+
+    <!-- Game -->
+    <div id="game" style="display:none">
+      <div class="status-bar">
+        <div class="player-indicator" id="pi1" style="--player-color:#7c6dfa">
+          <div class="player-dot"></div>
+          <span id="pi1name">P1</span>
+          <span style="margin-left:auto;font-size:0.75rem;color:var(--muted)">X</span>
+        </div>
+        <div class="score-box">
+          <div class="score-num" id="scoreDisp">0 : 0</div>
+          <div class="score-lbl">승 점</div>
+        </div>
+        <div class="player-indicator" id="pi2" style="--player-color:#fa6d9a">
+          <div class="player-dot"></div>
+          <span id="pi2name">P2</span>
+          <span style="margin-left:auto;font-size:0.75rem;color:var(--muted)">O</span>
+        </div>
+      </div>
+
+      <div class="board" id="board"></div>
+
+      <div class="action-row">
+        <button class="btn btn-secondary" style="flex:1" onclick="resetBoard()">다시하기</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">설정으로</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Result overlay -->
+<div class="overlay hidden" id="overlay">
+  <div class="modal">
+    <h2 id="overlayTitle">결과</h2>
+    <p id="overlayMsg"></p>
+    <div style="display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">처음으로</button>
+      <button class="btn btn-primary" style="flex:1" onclick="nextRound()">다음 라운드</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let names = ['', ''];
+let scores = [0, 0];
+let board = Array(9).fill(null);
+let cur = 0; // 0 = X, 1 = O
+let gameOver = false;
+
+const WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+function startGame() {
+  names[0] = document.getElementById('p1name').value.trim() || '플레이어 1';
+  names[1] = document.getElementById('p2name').value.trim() || '플레이어 2';
+  scores = [0,0];
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display = 'block';
+  document.getElementById('pi1name').textContent = names[0];
+  document.getElementById('pi2name').textContent = names[1];
+  updateScore();
+  resetBoard();
+}
+
+function resetBoard() {
+  board = Array(9).fill(null);
+  gameOver = false;
+  cur = 0;
+  renderBoard();
+  updateTurn();
+  document.getElementById('overlay').classList.add('hidden');
+}
+
+function renderBoard() {
+  const el = document.getElementById('board');
+  el.innerHTML = '';
+  board.forEach((v, i) => {
+    const c = document.createElement('div');
+    c.className = 'cell' + (v ? ' taken ' + v : '');
+    c.textContent = v === 'x' ? 'X' : v === 'o' ? 'O' : '';
+    if (!v && !gameOver) c.addEventListener('click', () => play(i));
+    el.appendChild(c);
+  });
+}
+
+function play(i) {
+  if (board[i] || gameOver) return;
+  board[i] = cur === 0 ? 'x' : 'o';
+  const win = checkWin();
+  if (win) {
+    gameOver = true;
+    scores[cur]++;
+    updateScore();
+    highlightWin(win);
+    setTimeout(() => {
+      document.getElementById('overlayTitle').textContent = `${names[cur]} 승리!`;
+      document.getElementById('overlayMsg').textContent = `현재 스코어: ${scores[0]} : ${scores[1]}`;
+      document.getElementById('overlay').classList.remove('hidden');
+    }, 600);
+  } else if (board.every(v => v)) {
+    gameOver = true;
+    setTimeout(() => {
+      document.getElementById('overlayTitle').textContent = '무승부';
+      document.getElementById('overlayMsg').textContent = '아무도 이기지 못했습니다.';
+      document.getElementById('overlay').classList.remove('hidden');
+    }, 300);
+  } else {
+    cur = 1 - cur;
+    renderBoard();
+    updateTurn();
+  }
+}
+
+function checkWin() {
+  const sym = cur === 0 ? 'x' : 'o';
+  return WINS.find(w => w.every(i => board[i] === sym)) || null;
+}
+
+function highlightWin(w) {
+  renderBoard();
+  const cells = document.querySelectorAll('.cell');
+  w.forEach(i => cells[i].classList.add('win'));
+}
+
+function updateTurn() {
+  document.getElementById('pi1').classList.toggle('active', cur === 0);
+  document.getElementById('pi2').classList.toggle('active', cur === 1);
+}
+
+function updateScore() {
+  document.getElementById('scoreDisp').textContent = `${scores[0]} : ${scores[1]}`;
+}
+
+function nextRound() { resetBoard(); }
+function backToSetup() {
+  document.getElementById('game').style.display = 'none';
+  document.getElementById('setup').style.display = 'block';
+  document.getElementById('overlay').classList.add('hidden');
+}
+</script>
+</body>
+</html>

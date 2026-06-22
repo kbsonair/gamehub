@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>오목 — Game Hub</title>
+<link rel="stylesheet" href="../shared.css">
+<style>
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.player-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  flex: 1;
+  transition: border-color 0.2s;
+  min-width: 0;
+  overflow: hidden;
+}
+.player-indicator span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-indicator.active { border-color: var(--player-color); box-shadow: 0 0 0 1px var(--player-color); }
+.stone-preview {
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--stone-bg);
+  box-shadow: inset -2px -2px 4px rgba(0,0,0,0.4), inset 1px 1px 3px rgba(255,255,255,0.2);
+}
+
+.board-wrap {
+  width: 100%;
+  max-width: 500px;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #1e1a0e;
+  border: 1px solid rgba(255,200,80,0.1);
+  touch-action: none;
+}
+
+canvas#omokCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.action-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-header">
+    <a href="../index.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      홈
+    </a>
+    <span class="page-title">오목</span>
+  </div>
+
+  <div class="card" style="max-width:540px">
+    <!-- Setup -->
+    <div id="setup">
+      <div style="margin-bottom:16px">
+        <label class="label">흑돌 플레이어 이름</label>
+        <input class="input" id="p1name" placeholder="플레이어 1" maxlength="12">
+      </div>
+      <div style="margin-bottom:24px">
+        <label class="label">백돌 플레이어 이름</label>
+        <input class="input" id="p2name" placeholder="플레이어 2" maxlength="12">
+      </div>
+      <button class="btn btn-primary btn-full" onclick="startGame()">게임 시작</button>
+    </div>
+
+    <!-- Game -->
+    <div id="game" style="display:none">
+      <div class="status-bar">
+        <div class="player-indicator" id="pi1" style="--player-color:#e0e0e0; --stone-bg:#1a1a1a">
+          <div class="stone-preview" style="background:#2a2a2a; border:2px solid #555"></div>
+          <span id="pi1name">P1</span>
+          <span style="margin-left:auto;font-size:0.7rem;color:var(--muted);flex-shrink:0">흑</span>
+        </div>
+        <div style="font-size:0.8rem;color:var(--muted);flex-shrink:0;padding:0 4px" id="moveCount">0수</div>
+        <div class="player-indicator" id="pi2" style="--player-color:#e0e0e0; --stone-bg:#f0f0f0">
+          <div class="stone-preview" style="background:#f0f0f0; border:2px solid #bbb"></div>
+          <span id="pi2name">P2</span>
+          <span style="margin-left:auto;font-size:0.7rem;color:var(--muted);flex-shrink:0">백</span>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="omokCanvas"></canvas>
+      </div>
+
+      <div class="action-row">
+        <button class="btn btn-secondary" style="flex:1" onclick="undoMove()">무르기</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="resetBoard()">다시하기</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">설정으로</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Result overlay -->
+<div class="overlay hidden" id="overlay">
+  <div class="modal">
+    <h2 id="overlayTitle">결과</h2>
+    <p id="overlayMsg"></p>
+    <div style="display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">처음으로</button>
+      <button class="btn btn-primary" style="flex:1" onclick="resetBoard()">다시하기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const GRID = 15;
+let names = ['', ''];
+let board = [];
+let cur = 0; // 0 = black, 1 = white
+let history = [];
+let gameOver = false;
+let moveCount = 0;
+
+const canvas = document.getElementById('omokCanvas');
+const ctx = canvas.getContext('2d');
+let cellSize = 30;
+let padding = 20;
+let canvasSize = 0;
+
+function initCanvas() {
+  const wrap = document.querySelector('.board-wrap');
+  const w = wrap.clientWidth;
+  canvas.width = w;
+  canvas.height = w;
+  canvasSize = w;
+  padding = w * 0.038;
+  cellSize = (w - padding * 2) / (GRID - 1);
+  drawBoard();
+}
+
+function drawBoard() {
+  ctx.clearRect(0, 0, canvasSize, canvasSize);
+
+  // Wood background
+  ctx.fillStyle = '#2a2010';
+  ctx.fillRect(0, 0, canvasSize, canvasSize);
+
+  // Grid lines
+  ctx.strokeStyle = 'rgba(180,140,60,0.5)';
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < GRID; i++) {
+    const x = padding + i * cellSize;
+    const y = padding + i * cellSize;
+    ctx.beginPath(); ctx.moveTo(x, padding); ctx.lineTo(x, padding + (GRID-1)*cellSize); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padding, y); ctx.lineTo(padding + (GRID-1)*cellSize, y); ctx.stroke();
+  }
+
+  // Star points
+  const stars = [3, 7, 11];
+  stars.forEach(r => stars.forEach(c => {
+    const x = padding + c * cellSize;
+    const y = padding + r * cellSize;
+    ctx.beginPath();
+    ctx.arc(x, y, cellSize * 0.1, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(180,140,60,0.6)';
+    ctx.fill();
+  }));
+
+  // Stones
+  board.forEach((row, r) => {
+    row.forEach((v, c) => {
+      if (v !== null) {
+        drawStone(r, c, v, false);
+      }
+    });
+  });
+
+  // Last move indicator
+  if (history.length > 0) {
+    const last = history[history.length - 1];
+    const x = padding + last.c * cellSize;
+    const y = padding + last.r * cellSize;
+    ctx.beginPath();
+    ctx.arc(x, y, cellSize * 0.14, 0, Math.PI*2);
+    ctx.fillStyle = last.player === 0 ? 'rgba(255,255,255,0.8)' : 'rgba(0,0,0,0.6)';
+    ctx.fill();
+  }
+}
+
+function drawStone(r, c, player, highlight) {
+  const x = padding + c * cellSize;
+  const y = padding + r * cellSize;
+  const radius = cellSize * 0.44;
+
+  const grad = ctx.createRadialGradient(x - radius*0.3, y - radius*0.3, radius*0.05, x, y, radius);
+  if (player === 0) {
+    grad.addColorStop(0, '#6a6a6a');
+    grad.addColorStop(1, '#0a0a0a');
+  } else {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, '#c0c0c0');
+  }
+
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI*2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  if (highlight) {
+    ctx.strokeStyle = '#6dfabc';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+function highlightWin(line) {
+  line.forEach(([r,c]) => {
+    const x = padding + c * cellSize;
+    const y = padding + r * cellSize;
+    ctx.beginPath();
+    ctx.arc(x, y, cellSize * 0.47, 0, Math.PI*2);
+    ctx.strokeStyle = '#6dfabc';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  });
+}
+
+function getCellFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  let cx, cy;
+  const touch = e.changedTouches ? e.changedTouches[0] : (e.touches ? e.touches[0] : null);
+  if (touch) {
+    cx = (touch.clientX - rect.left) * scaleX;
+    cy = (touch.clientY - rect.top) * scaleX;
+  } else {
+    cx = (e.clientX - rect.left) * scaleX;
+    cy = (e.clientY - rect.top) * scaleX;
+  }
+  const c = Math.round((cx - padding) / cellSize);
+  const r = Math.round((cy - padding) / cellSize);
+  if (r < 0 || r >= GRID || c < 0 || c >= GRID) return null;
+  return { r, c };
+}
+
+function play(r, c) {
+  if (gameOver || board[r][c] !== null) return;
+  board[r][c] = cur;
+  history.push({ r, c, player: cur });
+  moveCount++;
+  document.getElementById('moveCount').textContent = moveCount + '수';
+
+  const winLine = checkWin(r, c, cur);
+  drawBoard();
+  if (winLine) {
+    highlightWin(winLine);
+    gameOver = true;
+    setTimeout(() => {
+      document.getElementById('overlayTitle').textContent = `${names[cur]} 승리!`;
+      document.getElementById('overlayMsg').textContent = `${moveCount}수 만에 5목을 완성했습니다.`;
+      document.getElementById('overlay').classList.remove('hidden');
+    }, 400);
+    return;
+  }
+
+  cur = 1 - cur;
+  updateTurn();
+}
+
+function checkWin(r, c, player) {
+  const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+  for (const [dr, dc] of dirs) {
+    const line = [[r,c]];
+    for (let i = 1; i < 5; i++) {
+      const nr = r + dr*i, nc = c + dc*i;
+      if (nr<0||nr>=GRID||nc<0||nc>=GRID||board[nr][nc]!==player) break;
+      line.push([nr,nc]);
+    }
+    for (let i = 1; i < 5; i++) {
+      const nr = r - dr*i, nc = c - dc*i;
+      if (nr<0||nr>=GRID||nc<0||nc>=GRID||board[nr][nc]!==player) break;
+      line.push([nr,nc]);
+    }
+    if (line.length >= 5) return line;
+  }
+  return null;
+}
+
+function undoMove() {
+  if (history.length === 0 || gameOver) return;
+  const last = history.pop();
+  board[last.r][last.c] = null;
+  cur = last.player;
+  moveCount--;
+  document.getElementById('moveCount').textContent = moveCount + '수';
+  drawBoard();
+  updateTurn();
+}
+
+function updateTurn() {
+  document.getElementById('pi1').classList.toggle('active', cur === 0);
+  document.getElementById('pi2').classList.toggle('active', cur === 1);
+}
+
+function resetBoard() {
+  board = Array.from({length:GRID}, () => Array(GRID).fill(null));
+  history = [];
+  cur = 0;
+  gameOver = false;
+  moveCount = 0;
+  document.getElementById('moveCount').textContent = '0수';
+  document.getElementById('overlay').classList.add('hidden');
+  drawBoard();
+  updateTurn();
+}
+
+function startGame() {
+  names[0] = document.getElementById('p1name').value.trim() || '플레이어 1';
+  names[1] = document.getElementById('p2name').value.trim() || '플레이어 2';
+  document.getElementById('pi1name').textContent = names[0];
+  document.getElementById('pi2name').textContent = names[1];
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('game').style.display = 'block';
+  initCanvas();
+  resetBoard();
+}
+
+function backToSetup() {
+  document.getElementById('game').style.display = 'none';
+  document.getElementById('setup').style.display = 'block';
+  document.getElementById('overlay').classList.add('hidden');
+}
+
+canvas.addEventListener('click', e => {
+  const pos = getCellFromEvent(e);
+  if (pos) play(pos.r, pos.c);
+});
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  const pos = getCellFromEvent(e);
+  if (pos) play(pos.r, pos.c);
+}, { passive: false });
+
+window.addEventListener('resize', () => {
+  if (document.getElementById('game').style.display !== 'none') initCanvas();
+});
+</script>
+</body>
+</html>

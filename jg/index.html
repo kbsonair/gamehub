@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>장기 — Game Hub</title>
+<link rel="stylesheet" href="../shared.css">
+<style>
+.status-bar {
+  display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;
+}
+.player-indicator {
+  display:flex; align-items:center; gap:8px; padding:8px 14px;
+  background:var(--surface2); border:1px solid var(--border); border-radius:10px;
+  font-weight:600; font-size:0.85rem; flex:1; transition:border-color 0.2s;
+  min-width:0; overflow:hidden;
+}
+.player-indicator.active { border-color:var(--player-color); }
+.player-indicator span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.board-wrap {
+  width:100%; max-width:480px; margin:0 auto;
+  overflow:hidden;
+}
+
+canvas#jgCanvas {
+  display:block; width:100%; height:auto;
+  touch-action:none; border-radius:8px;
+}
+
+.action-row { display:flex; gap:10px; margin-top:12px; }
+.legend { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.leg-item { font-size:0.72rem; color:var(--muted); background:var(--surface2); padding:3px 8px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-header">
+    <a href="../index.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      홈
+    </a>
+    <span class="page-title">장기</span>
+  </div>
+
+  <div class="card" style="max-width:540px">
+    <div id="setup">
+      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:20px;line-height:1.6">한국 전통 장기 게임입니다. 초(楚)와 한(漢)이 번갈아 기물을 이동합니다. 상대방의 궁(將/帥)을 잡으면 승리입니다.</p>
+      <div style="margin-bottom:16px">
+        <label class="label">초(楚) 플레이어 — 아래쪽</label>
+        <input class="input" id="p1name" placeholder="플레이어 1" maxlength="12">
+      </div>
+      <div style="margin-bottom:24px">
+        <label class="label">한(漢) 플레이어 — 위쪽</label>
+        <input class="input" id="p2name" placeholder="플레이어 2" maxlength="12">
+      </div>
+      <button class="btn btn-primary btn-full" onclick="startGame()">게임 시작</button>
+    </div>
+
+    <div id="game" style="display:none">
+      <div class="status-bar">
+        <div class="player-indicator" id="pi1" style="--player-color:#fa6d6d">
+          <span style="font-size:1rem;flex-shrink:0">楚</span>
+          <span id="pi1n">P1</span>
+        </div>
+        <div style="font-size:0.78rem;color:var(--muted);flex-shrink:0;text-align:center" id="statusTxt">초 차례</div>
+        <div class="player-indicator" id="pi2" style="--player-color:#6daefa">
+          <span style="font-size:1rem;flex-shrink:0">漢</span>
+          <span id="pi2n">P2</span>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="jgCanvas"></canvas>
+      </div>
+
+      <div class="action-row">
+        <button class="btn btn-secondary" style="flex:1" onclick="undoMove()">무르기</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="resetGame()">다시하기</button>
+        <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">설정으로</button>
+      </div>
+
+      <div class="legend">
+        <div class="leg-item">將/帥 궁</div>
+        <div class="leg-item">士 사</div>
+        <div class="leg-item">象 상</div>
+        <div class="leg-item">馬 마</div>
+        <div class="leg-item">車 차</div>
+        <div class="leg-item">包 포</div>
+        <div class="leg-item">卒/兵 졸병</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Result -->
+<div class="overlay hidden" id="resultOverlay">
+  <div class="modal">
+    <h2 id="resTitle">결과</h2>
+    <p id="resMsg"></p>
+    <div style="display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1" onclick="backToSetup()">처음으로</button>
+      <button class="btn btn-primary" style="flex:1" onclick="resetGame()">다시하기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// Janggi (Korean Chess) — 9×10 board
+// cho (楚) = 'c' (red, bottom), han (漢) = 'h' (blue, top)
+// Pieces: K(궁), A(사), E(상), M(마), R(차), C(포), P(졸/병)
+// ═══════════════════════════════════════════════
+
+const ROWS = 10, COLS = 9;
+// Palace: cho rows 7-9, han rows 0-2, cols 3-5
+const CHO_PALACE = {r:[7,9],c:[3,5]};
+const HAN_PALACE = {r:[0,2],c:[3,5]};
+
+// Initial positions
+function initBoard() {
+  const b = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  // Han (top, blue)
+  const hBack = ['hR','hM','hE','hA',null,'hA','hE','hM','hR'];
+  hBack.forEach((p,c)=>{ if(p) b[0][c]=p; });
+  b[1][4]='hK';
+  b[2][1]='hC'; b[2][7]='hC';
+  for(let c=0;c<9;c+=2) b[3][c]='hP';
+  // Cho (bottom, red)
+  const cBack = ['cR','cM','cE','cA',null,'cA','cE','cM','cR'];
+  cBack.forEach((p,c)=>{ if(p) b[9][c]=p; });
+  b[8][4]='cK';
+  b[7][1]='cC'; b[7][7]='cC';
+  for(let c=0;c<9;c+=2) b[6][c]='cP';
+  return b;
+}
+
+const GLYPHS = {
+  cK:'帥',cA:'士',cE:'象',cM:'馬',cR:'車',cC:'包',cP:'兵',
+  hK:'將',hA:'士',hE:'象',hM:'馬',hR:'車',hC:'包',hP:'卒',
+};
+
+let board=[], turn='c', selected=null, legalMoves=[], history=[], gameOver=false;
+let names=['',''];
+const canvas=document.getElementById('jgCanvas');
+const ctx=canvas.getContext('2d');
+let cw, ch, cellW, cellH, padX, padY;
+
+function initCanvas(){
+  const wrap=document.querySelector('.board-wrap');
+  cw=wrap.clientWidth; ch=Math.round(cw*(10/9));
+  canvas.width=cw; canvas.height=ch;
+  padX=cw*0.06; padY=ch*0.04;
+  cellW=(cw-padX*2)/(COLS-1);
+  cellH=(ch-padY*2)/(ROWS-1);
+}
+
+function inPalace(r,c,side){
+  const p=side==='c'?CHO_PALACE:HAN_PALACE;
+  return r>=p.r[0]&&r<=p.r[1]&&c>=p.c[0]&&c<=p.c[1];
+}
+
+function col(p){return p?p[0]:null;}
+function opp(c){return c==='c'?'h':'c';}
+function tp(p){return p?p[1]:null;}
+
+// ── Move generation ──
+function getMoves(b,r,c_){
+  const p=b[r][c_]; if(!p) return [];
+  const side=col(p), t=tp(p);
+  const moves=[];
+  const add=(nr,nc)=>{
+    if(nr<0||nr>=ROWS||nc<0||nc>=COLS) return;
+    if(col(b[nr][nc])===side) return;
+    moves.push({r:nr,c:nc});
+  };
+
+  if(t==='K'||t==='A'){
+    // In palace only, can move along lines + diagonals if on diagonal points
+    const palace = side==='c'?CHO_PALACE:HAN_PALACE;
+    const dirs=[[0,1],[0,-1],[1,0],[-1,0]];
+    const diagDirs=[[1,1],[1,-1],[-1,1],[-1,-1]];
+    const diagPts = [{r:palace.r[0],c:palace.c[0]},{r:palace.r[0],c:palace.c[2]},
+                     {r:palace.r[1],c:palace.c[0]},{r:palace.r[1],c:palace.c[2]},
+                     {r:Math.floor((palace.r[0]+palace.r[1])/2),c:Math.floor((palace.c[0]+palace.c[2])/2)}];
+    dirs.forEach(([dr,dc])=>{
+      const nr=r+dr,nc=c_+dc;
+      if(nr>=palace.r[0]&&nr<=palace.r[1]&&nc>=palace.c[0]&&nc<=palace.c[2]&&col(b[nr][nc])!==side)
+        moves.push({r:nr,c:nc});
+    });
+    if(diagPts.some(dp=>dp.r===r&&dp.c===c_)){
+      diagDirs.forEach(([dr,dc])=>{
+        const nr=r+dr,nc=c_+dc;
+        if(nr>=palace.r[0]&&nr<=palace.r[1]&&nc>=palace.c[0]&&nc<=palace.c[2]&&col(b[nr][nc])!==side)
+          moves.push({r:nr,c:nc});
+      });
+    }
+  }
+
+  if(t==='R'){
+    // Rook — slides, also diagonal inside palace
+    [[0,1],[0,-1],[1,0],[-1,0]].forEach(([dr,dc])=>{
+      let nr=r+dr, nc=c_+dc;
+      while(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS){
+        if(col(b[nr][nc])===side) break;
+        moves.push({r:nr,c:nc});
+        if(b[nr][nc]) break;
+        nr+=dr; nc+=dc;
+      }
+    });
+    // Palace diagonal
+    addPalaceDiag(b,r,c_,side,moves);
+  }
+
+  if(t==='C'){
+    // Cannon — must jump exactly one piece
+    [[0,1],[0,-1],[1,0],[-1,0]].forEach(([dr,dc])=>{
+      let nr=r+dr, nc=c_+dc, jumped=false;
+      while(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS){
+        const pp=b[nr][nc];
+        if(!jumped){
+          if(pp && tp(pp)!=='C') { jumped=true; }
+          else if(pp && tp(pp)==='C') { break; } // can't jump cannon
+        } else {
+          if(pp){
+            if(col(pp)!==side && tp(pp)!=='C') moves.push({r:nr,c:nc});
+            break;
+          }
+          moves.push({r:nr,c:nc});
+        }
+        nr+=dr; nc+=dc;
+      }
+    });
+    // Palace cannon diagonal (must still jump)
+    addPalaceCannonDiag(b,r,c_,side,moves);
+  }
+
+  if(t==='M'){
+    // Horse: 1 orthogonal + 1 diagonal, must not be blocked
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dr,dc])=>{
+      const mr=r+dr, mc=c_+dc;
+      if(mr<0||mr>=ROWS||mc<0||mc>=COLS||b[mr][mc]) return;
+      // Two diagonal steps from there (perpendicular to the ortho)
+      const diags = dr===0 ? [[-1,dc],[1,dc]] : [[dr,-1],[dr,1]];
+      diags.forEach(([ddr,ddc])=>{
+        const fr=mr+ddr, fc=mc+ddc;
+        if(fr>=0&&fr<ROWS&&fc>=0&&fc<COLS&&col(b[fr][fc])!==side)
+          moves.push({r:fr,c:fc});
+      });
+    });
+  }
+
+  if(t==='E'){
+    // Elephant: 1 ortho + 2 diagonal, can be blocked
+    [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dr,dc])=>{
+      const mr=r+dr, mc=c_+dc;
+      if(mr<0||mr>=ROWS||mc<0||mc>=COLS||b[mr][mc]) return;
+      const diags=dr===0?[[-1,dc],[1,dc]]:[[dr,-1],[dr,1]];
+      diags.forEach(([ddr,ddc])=>{
+        const ir=mr+ddr, ic=mc+ddc;
+        if(ir<0||ir>=ROWS||ic<0||ic>=COLS||b[ir][ic]) return;
+        const fr=ir+ddr, fc=ic+ddc;
+        if(fr>=0&&fr<ROWS&&fc>=0&&fc<COLS&&col(b[fr][fc])!==side)
+          moves.push({r:fr,c:fc});
+      });
+    });
+  }
+
+  if(t==='P'){
+    // Pawn moves forward + sideways (no backward)
+    const fwd=side==='c'?-1:1;
+    add(r+fwd,c_); add(r,c_-1); add(r,c_+1);
+    // In enemy palace: can also go backward
+    const enemyPalace=side==='c'?HAN_PALACE:CHO_PALACE;
+    if(inPalace(r,c_,side==='c'?'h':'c')){
+      add(r-fwd,c_);
+      // diagonal in palace
+      addPalaceDiag(b,r,c_,side,moves,true);
+    }
+  }
+
+  return moves;
+}
+
+function addPalaceDiag(b,r,c_,side,moves,pawnsOnly=false){
+  const cPal=inPalace(r,c_,'c'), hPal=inPalace(r,c_,'h');
+  if(!cPal&&!hPal) return;
+  const palace=cPal?CHO_PALACE:HAN_PALACE;
+  const diagPts=[
+    {r:palace.r[0],c:palace.c[0]},{r:palace.r[0],c:palace.c[2]},
+    {r:palace.r[1],c:palace.c[0]},{r:palace.r[1],c:palace.c[2]},
+    {r:Math.floor((palace.r[0]+palace.r[1])/2),c:Math.floor((palace.c[0]+palace.c[2])/2)}
+  ];
+  if(!diagPts.some(dp=>dp.r===r&&dp.c===c_)) return;
+  [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dr,dc])=>{
+    const nr=r+dr, nc=c_+dc;
+    if(nr>=palace.r[0]&&nr<=palace.r[1]&&nc>=palace.c[0]&&nc<=palace.c[2]){
+      if(col(b[nr][nc])!==side && (!pawnsOnly||true)) moves.push({r:nr,c:nc});
+    }
+  });
+}
+
+function addPalaceCannonDiag(b,r,c_,side,moves){
+  const cPal=inPalace(r,c_,'c'), hPal=inPalace(r,c_,'h');
+  if(!cPal&&!hPal) return;
+  const palace=cPal?CHO_PALACE:HAN_PALACE;
+  const midR=Math.floor((palace.r[0]+palace.r[1])/2), midC=Math.floor((palace.c[0]+palace.c[2])/2);
+  // Cannon diagonal in palace: must jump piece on midpoint
+  if(!((r===palace.r[0]||r===palace.r[1])&&(c_===palace.c[0]||c_===palace.c[2]))) return;
+  // From corner, can capture at opposite corner if midpoint has a jumpable piece
+  if(b[midR][midC]&&tp(b[midR][midC])!=='C'){
+    [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dr,dc])=>{
+      const nr=r+dr*2, nc=c_+dc*2;
+      if(nr>=palace.r[0]&&nr<=palace.r[1]&&nc>=palace.c[0]&&nc<=palace.c[2]){
+        if(col(b[nr][nc])!==side&&tp(b[nr][nc])!=='C') moves.push({r:nr,c:nc});
+      }
+    });
+  }
+}
+
+function deepClone(b){return b.map(r=>[...r]);}
+
+function applyMove(fr,fc,mr,mc){
+  history.push({board:deepClone(board),turn,selected,legalMoves:[...legalMoves]});
+  const cap=board[mr][mc];
+  board[mr][mc]=board[fr][fc]; board[fr][fc]=null;
+  turn=opp(turn); selected=null; legalMoves=[];
+  render();
+  if(cap&&tp(cap)==='K'){
+    gameOver=true;
+    const winner=turn==='c'?'h':'c'; // who just moved
+    const wn=winner==='c'?names[0]:names[1];
+    setTimeout(()=>{
+      document.getElementById('resTitle').textContent=`${wn} 승리!`;
+      document.getElementById('resMsg').textContent='상대방의 궁을 잡았습니다.';
+      document.getElementById('resultOverlay').classList.remove('hidden');
+    },300);
+  }
+  updateStatus();
+}
+
+function undoMove(){
+  if(history.length===0) return;
+  const h=history.pop();
+  board=h.board; turn=h.turn; selected=null; legalMoves=[];
+  gameOver=false;
+  render(); updateStatus();
+}
+
+function updateStatus(){
+  const side=turn==='c'?'초':'한';
+  document.getElementById('statusTxt').textContent=`${side} 차례`;
+  document.getElementById('pi1').classList.toggle('active',turn==='c');
+  document.getElementById('pi2').classList.toggle('active',turn==='h');
+}
+
+// ── Render ──
+function render(){
+  ctx.clearRect(0,0,cw,ch);
+
+  // Board background
+  ctx.fillStyle='#1a1508';
+  ctx.fillRect(0,0,cw,ch);
+
+  // Grid lines
+  ctx.strokeStyle='rgba(200,160,60,0.4)';
+  ctx.lineWidth=1;
+  for(let r=0;r<ROWS;r++){
+    const y=padY+r*cellH;
+    ctx.beginPath(); ctx.moveTo(padX,y); ctx.lineTo(padX+(COLS-1)*cellW,y); ctx.stroke();
+  }
+  for(let c=0;c<COLS;c++){
+    const x=padX+c*cellW;
+    // River gap between rows 4-5
+    ctx.beginPath(); ctx.moveTo(x,padY); ctx.lineTo(x,padY+4*cellH); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x,padY+5*cellH); ctx.lineTo(x,padY+9*cellH); ctx.stroke();
+  }
+
+  // River text
+  ctx.fillStyle='rgba(180,140,60,0.35)';
+  ctx.font=`bold ${Math.round(cellH*0.45)}px serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText('楚  河  漢  界', cw/2, padY+4.5*cellH);
+
+  // Palace diagonals
+  ctx.strokeStyle='rgba(200,160,60,0.35)'; ctx.lineWidth=0.8;
+  [[0,CHO_PALACE],[1,HAN_PALACE]].forEach(([_,p])=>{
+    const r0=p.r[0],r1=p.r[1],c0=p.c[0],c2=p.c[2];
+    ctx.beginPath();
+    ctx.moveTo(padX+c0*cellW,padY+r0*cellH); ctx.lineTo(padX+c2*cellW,padY+r1*cellH); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(padX+c2*cellW,padY+r0*cellH); ctx.lineTo(padX+c0*cellW,padY+r1*cellH); ctx.stroke();
+  });
+
+  // Legal move highlights
+  legalMoves.forEach(m=>{
+    const x=padX+m.c*cellW, y=padY+m.r*cellH;
+    ctx.beginPath(); ctx.arc(x,y,cellW*0.22,0,Math.PI*2);
+    ctx.fillStyle='rgba(109,250,188,0.3)'; ctx.fill();
+    ctx.strokeStyle='rgba(109,250,188,0.7)'; ctx.lineWidth=1.5; ctx.stroke();
+  });
+
+  // Selected highlight
+  if(selected){
+    const x=padX+selected.c*cellW, y=padY+selected.r*cellH;
+    ctx.beginPath(); ctx.arc(x,y,cellW*0.36,0,Math.PI*2);
+    ctx.fillStyle='rgba(124,109,250,0.2)'; ctx.fill();
+    ctx.strokeStyle='rgba(124,109,250,0.8)'; ctx.lineWidth=2; ctx.stroke();
+  }
+
+  // Pieces
+  const pieceR=cellW*0.34;
+  const fontSize=Math.max(10,Math.round(cellW*0.3));
+  board.forEach((row,r)=>{
+    row.forEach((p,c_)=>{
+      if(!p) return;
+      const x=padX+c_*cellW, y=padY+r*cellH;
+      const side=col(p);
+
+      // Octagon piece shape
+      ctx.save();
+      ctx.beginPath();
+      const sides=8;
+      for(let i=0;i<sides;i++){
+        const ang=Math.PI/sides+i*(2*Math.PI/sides);
+        const px2=x+pieceR*Math.cos(ang), py2=y+pieceR*Math.sin(ang);
+        i===0?ctx.moveTo(px2,py2):ctx.lineTo(px2,py2);
+      }
+      ctx.closePath();
+      const grad=ctx.createRadialGradient(x-pieceR*0.2,y-pieceR*0.2,pieceR*0.05,x,y,pieceR);
+      if(side==='c'){
+        grad.addColorStop(0,'#c84040'); grad.addColorStop(1,'#6a1a1a');
+      } else {
+        grad.addColorStop(0,'#4080c8'); grad.addColorStop(1,'#1a2a6a');
+      }
+      ctx.fillStyle=grad; ctx.fill();
+      ctx.strokeStyle=side==='c'?'rgba(255,150,100,0.5)':'rgba(100,150,255,0.5)';
+      ctx.lineWidth=1.2; ctx.stroke();
+
+      ctx.fillStyle='#fff';
+      ctx.font=`bold ${fontSize}px serif`;
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(GLYPHS[p],x,y);
+      ctx.restore();
+    });
+  });
+}
+
+function getCell(e){
+  const rect=canvas.getBoundingClientRect();
+  const scale=canvas.width/rect.width;
+  let cx,cy;
+  const touch = e.changedTouches ? e.changedTouches[0] : (e.touches ? e.touches[0] : null);
+  if(touch){ cx=(touch.clientX-rect.left)*scale; cy=(touch.clientY-rect.top)*scale; }
+  else { cx=(e.clientX-rect.left)*scale; cy=(e.clientY-rect.top)*scale; }
+  const c_=Math.round((cx-padX)/cellW);
+  const r=Math.round((cy-padY)/cellH);
+  if(r<0||r>=ROWS||c_<0||c_>=COLS) return null;
+  return {r,c:c_};
+}
+
+function onClick(e){
+  if(gameOver) return;
+  const pos=getCell(e); if(!pos) return;
+  const {r,c}=pos;
+
+  if(selected){
+    const move=legalMoves.find(m=>m.r===r&&m.c===c);
+    if(move){ applyMove(selected.r,selected.c,r,c); return; }
+    if(col(board[r][c])===turn){ selected={r,c}; legalMoves=getMoves(board,r,c); render(); return; }
+    selected=null; legalMoves=[]; render(); return;
+  }
+  if(board[r][c]&&col(board[r][c])===turn){
+    selected={r,c}; legalMoves=getMoves(board,r,c); render();
+  }
+}
+
+canvas.addEventListener('click',onClick);
+canvas.addEventListener('touchend',e=>{ e.preventDefault(); onClick(e); },{passive:false});
+
+function startGame(){
+  names[0]=document.getElementById('p1name').value.trim()||'플레이어 1';
+  names[1]=document.getElementById('p2name').value.trim()||'플레이어 2';
+  document.getElementById('pi1n').textContent=names[0];
+  document.getElementById('pi2n').textContent=names[1];
+  document.getElementById('setup').style.display='none';
+  document.getElementById('game').style.display='block';
+  initCanvas();
+  resetGame();
+}
+
+function resetGame(){
+  board=initBoard(); turn='c'; selected=null; legalMoves=[];
+  history=[]; gameOver=false;
+  document.getElementById('resultOverlay').classList.add('hidden');
+  render(); updateStatus();
+}
+
+function backToSetup(){
+  document.getElementById('game').style.display='none';
+  document.getElementById('setup').style.display='block';
+  document.getElementById('resultOverlay').classList.add('hidden');
+}
+
+window.addEventListener('resize',()=>{ if(document.getElementById('game').style.display!=='none'){ initCanvas(); render(); } });
+</script>
+</body>
+</html>

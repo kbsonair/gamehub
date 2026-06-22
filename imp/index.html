@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>임포스터 — Game Hub</title>
+<link rel="stylesheet" href="../shared.css">
+<style>
+.step { display:none; }
+.step.active { display:block; }
+
+.num-control {
+  display:flex; align-items:center; gap:16px; justify-content:center; margin:20px 0;
+}
+.num-btn {
+  width:44px; height:44px; border-radius:12px; border:1px solid var(--border);
+  background:var(--surface2); color:var(--text); font-size:1.4rem; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; transition:background 0.15s;
+}
+.num-btn:hover { background:var(--accent); border-color:var(--accent); }
+.num-display { font-size:2.2rem; font-weight:700; min-width:50px; text-align:center; }
+
+.name-list { display:flex; flex-direction:column; gap:10px; margin:16px 0; }
+
+.player-btn-grid { display:flex; flex-direction:column; gap:10px; }
+.player-btn {
+  padding:16px 20px; border-radius:14px; border:1px solid var(--border);
+  background:var(--surface2); color:var(--text); font-size:1rem; font-weight:600;
+  cursor:pointer; transition:all 0.15s; text-align:left;
+  display:flex; align-items:center; justify-content:space-between;
+}
+.player-btn:hover { background:var(--accent); border-color:var(--accent); }
+.player-btn.seen { opacity:0.4; cursor:default; }
+.player-btn.seen:hover { background:var(--surface2); border-color:var(--border); }
+
+/* Reveal card */
+.reveal-card {
+  background:var(--surface2); border:1px solid var(--border); border-radius:20px;
+  padding:36px 24px; text-align:center; margin:20px 0;
+}
+.role-badge {
+  display:inline-block; padding:6px 18px; border-radius:20px; font-size:0.8rem;
+  font-weight:700; text-transform:uppercase; letter-spacing:0.1em; margin-bottom:16px;
+}
+.role-crew     { background:rgba(109,250,188,0.15); color:#6dfabc; }
+.role-impostor { background:rgba(250,109,109,0.15); color:#fa6d6d; }
+.role-name { font-family:'Space Grotesk',sans-serif; font-size:1.8rem; font-weight:700; margin-bottom:12px; }
+.role-word { font-size:1.1rem; color:var(--muted); margin-bottom:8px; }
+.role-word strong { color:var(--text); font-size:1.3rem; }
+.role-desc { font-size:0.85rem; color:var(--muted); line-height:1.6; }
+
+.timer-bar-wrap { height:4px; background:var(--border); border-radius:2px; margin:16px 0 0; overflow:hidden; }
+.timer-bar { height:100%; background:var(--accent); border-radius:2px; transition:width 1s linear; }
+
+.seen-list { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.seen-tag {
+  padding:4px 12px; border-radius:8px; font-size:0.78rem; font-weight:600;
+  background:rgba(109,250,188,0.1); color:#6dfabc;
+}
+
+/* Category selector */
+.cat-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:16px 0; }
+.cat-btn {
+  padding:10px; border-radius:10px; border:1px solid var(--border);
+  background:var(--surface2); color:var(--muted); font-size:0.82rem; cursor:pointer;
+  transition:all 0.15s; text-align:center;
+}
+.cat-btn:hover, .cat-btn.selected { background:var(--accent); color:#fff; border-color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-header">
+    <a href="../index.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      홈
+    </a>
+    <span class="page-title">임포스터</span>
+  </div>
+
+  <div class="card" style="max-width:480px">
+
+    <!-- Step 1: Player count + impostor count -->
+    <div id="step1" class="step active">
+      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:20px;line-height:1.6">
+        인원수와 임포스터 수를 설정하세요. 크루원들은 같은 단어를 받고, 임포스터는 다른 단어를 받습니다.
+      </p>
+
+      <label class="label">총 인원수</label>
+      <div class="num-control">
+        <button class="num-btn" onclick="adj('total',-1)">−</button>
+        <span class="num-display" id="totalDisp">5</span>
+        <button class="num-btn" onclick="adj('total',1)">+</button>
+      </div>
+
+      <label class="label">임포스터 수</label>
+      <div class="num-control">
+        <button class="num-btn" onclick="adj('imp',-1)">−</button>
+        <span class="num-display" id="impDisp">1</span>
+        <button class="num-btn" onclick="adj('imp',1)">+</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <label class="label">단어 카테고리</label>
+      <div class="cat-grid" id="catGrid"></div>
+
+      <button class="btn btn-primary btn-full" style="margin-top:8px" onclick="goStep2()">다음</button>
+    </div>
+
+    <!-- Step 2: Name input -->
+    <div id="step2" class="step">
+      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:16px">플레이어 이름을 입력하세요.</p>
+      <div class="name-list" id="nameList"></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="btn btn-secondary" style="flex:1" onclick="goStep(1)">뒤로</button>
+        <button class="btn btn-primary" style="flex:1" onclick="goStep3()">시작</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Each player reveals -->
+    <div id="step3" class="step">
+      <p style="color:var(--muted);font-size:0.85rem;margin-bottom:12px;text-align:center">
+        자기 이름을 클릭해서 역할을 확인하세요. <strong style="color:var(--text)">다른 사람에게 보이지 않게 주의!</strong>
+      </p>
+      <div class="player-btn-grid" id="playerBtnGrid"></div>
+      <div class="seen-list" id="seenList"></div>
+      <div style="margin-top:20px;display:flex;gap:10px">
+        <button class="btn btn-secondary" style="flex:1" onclick="goStep(1)">처음으로</button>
+        <button class="btn btn-primary" style="flex:1" onclick="goStep3()">새 게임 (같은 인원)</button>
+      </div>
+    </div>
+
+    <!-- Step 4: Reveal view -->
+    <div id="step4" class="step">
+      <div class="reveal-card" id="revealCard">
+        <div class="role-badge" id="roleBadge">크루원</div>
+        <div class="role-name" id="revealName">이름</div>
+        <div class="role-word" id="revealWord"></div>
+        <div class="role-desc" id="revealDesc"></div>
+        <div class="timer-bar-wrap"><div class="timer-bar" id="timerBar"></div></div>
+        <p style="font-size:0.75rem;color:var(--muted);margin-top:6px" id="timerTxt">10초 후 자동으로 돌아갑니다</p>
+      </div>
+      <button class="btn btn-secondary btn-full" onclick="closeReveal()">확인 완료</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Word bank ──
+const CATEGORIES = {
+  '음식': {
+    crew: ['피자','스시','라면','치킨','파스타','햄버거','초밥','떡볶이','짜장면','샐러드'],
+    imp:  ['케이크','감자','고추장','두부','김밥','냉면','갈비','오믈렛','치즈','된장']
+  },
+  '동물': {
+    crew: ['강아지','고양이','사자','코끼리','기린','펭귄','원숭이','토끼','늑대','돌고래'],
+    imp:  ['도마뱀','미어캣','해파리','문어','천산갑','알파카','카피바라','너구리','다람쥐','수달']
+  },
+  '직업': {
+    crew: ['의사','선생님','경찰','요리사','파일럿','변호사','소방관','작가','회계사','건축가'],
+    imp:  ['마술사','잠수사','등대지기','수의사','치어리더','큐레이터','성우','벌써','벌목꾼','수영코치']
+  },
+  '장소': {
+    crew: ['학교','병원','해변','공항','도서관','놀이공원','카페','영화관','경기장','마트'],
+    imp:  ['등대','잠수함','우주정거장','동굴','유적지','수도원','열기구','빙하','오아시스','갱도']
+  },
+  '스포츠': {
+    crew: ['축구','농구','야구','테니스','수영','배구','탁구','골프','배드민턴','스케이팅'],
+    imp:  ['폴로','크리켓','컬링','스쿼시','사격','승마','철인3종','프리스비','클라이밍','양궁']
+  },
+  '영화': {
+    crew: ['액션','로맨스','공포','코미디','애니메이션','SF','스릴러','판타지','다큐','뮤지컬'],
+    imp:  ['누아르','사이코드라마','버디','슬래셔','블랙코미디','아트하우스','몬스터','하이스트','스파이','전쟁']
+  },
+};
+
+let total=5, impCount=1, selectedCat='음식';
+let names=[], roles=[], seenSet=new Set();
+let revealTimer=null, currentRevealIdx=-1;
+
+// Build category UI
+const catGrid=document.getElementById('catGrid');
+Object.keys(CATEGORIES).forEach(cat=>{
+  const btn=document.createElement('button');
+  btn.className='cat-btn'+(cat==='음식'?' selected':'');
+  btn.textContent=cat;
+  btn.onclick=()=>{
+    selectedCat=cat;
+    document.querySelectorAll('.cat-btn').forEach(b=>b.classList.remove('selected'));
+    btn.classList.add('selected');
+  };
+  catGrid.appendChild(btn);
+});
+
+function adj(key, delta) {
+  if(key==='total'){
+    total=Math.max(3,Math.min(20,total+delta));
+    document.getElementById('totalDisp').textContent=total;
+    if(impCount>=total) { impCount=total-1; document.getElementById('impDisp').textContent=impCount; }
+  } else {
+    impCount=Math.max(1,Math.min(total-1,impCount+delta));
+    document.getElementById('impDisp').textContent=impCount;
+  }
+}
+
+function goStep(n) {
+  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));
+  document.getElementById('step'+n).classList.add('active');
+}
+
+function goStep2(){
+  // Build name inputs
+  const nl=document.getElementById('nameList'); nl.innerHTML='';
+  for(let i=0;i<total;i++){
+    const inp=document.createElement('input');
+    inp.className='input'; inp.placeholder=`플레이어 ${i+1}`;
+    inp.maxLength=12; inp.id=`nm${i}`;
+    if(names[i]) inp.value=names[i];
+    nl.appendChild(inp);
+  }
+  goStep(2);
+}
+
+function goStep3(){
+  // Collect names
+  names=[];
+  for(let i=0;i<total;i++){
+    const v=document.getElementById(`nm${i}`)?.value.trim()||`플레이어 ${i+1}`;
+    names.push(v);
+  }
+
+  // Assign roles
+  const cat=CATEGORIES[selectedCat];
+  const crewWord=cat.crew[Math.floor(Math.random()*cat.crew.length)];
+  let impWord;
+  do { impWord=cat.imp[Math.floor(Math.random()*cat.imp.length)]; } while(impWord===crewWord);
+
+  // Pick impostor indices
+  const impIdxs=new Set();
+  while(impIdxs.size<impCount){ impIdxs.add(Math.floor(Math.random()*total)); }
+
+  roles=names.map((_,i)=>({
+    name: names[i],
+    isImp: impIdxs.has(i),
+    word: impIdxs.has(i) ? impWord : crewWord,
+    cat: selectedCat,
+  }));
+
+  seenSet=new Set();
+  renderPlayerBtns();
+  goStep(3);
+}
+
+function renderPlayerBtns(){
+  const grid=document.getElementById('playerBtnGrid'); grid.innerHTML='';
+  const seenListEl=document.getElementById('seenList'); seenListEl.innerHTML='';
+  roles.forEach((role,i)=>{
+    const btn=document.createElement('button');
+    btn.className='player-btn'+(seenSet.has(i)?' seen':'');
+    btn.innerHTML=`<span>${role.name}</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12s4-8 10-8 10 8 10 8-4 8-10 8-10-8-10-8z"/></svg>`;
+    if(!seenSet.has(i)) btn.onclick=()=>revealRole(i);
+    grid.appendChild(btn);
+  });
+  // Seen tags
+  [...seenSet].forEach(i=>{
+    const tag=document.createElement('div');
+    tag.className='seen-tag'; tag.textContent=`${roles[i].name} 확인 완료`;
+    seenListEl.appendChild(tag);
+  });
+}
+
+function revealRole(idx){
+  if(seenSet.has(idx)) return;
+  currentRevealIdx=idx;
+  const role=roles[idx];
+
+  document.getElementById('revealName').textContent=role.name;
+  document.getElementById('roleBadge').textContent=role.isImp?'임포스터':'크루원';
+  document.getElementById('roleBadge').className='role-badge '+(role.isImp?'role-impostor':'role-crew');
+
+  if(role.isImp){
+    document.getElementById('revealWord').innerHTML=`카테고리: <strong>${role.cat}</strong>`;
+    document.getElementById('revealDesc').textContent='당신은 임포스터입니다. 정확한 단어를 모릅니다. 크루원인 척 토론에 참여해 정체를 숨기세요.';
+  } else {
+    document.getElementById('revealWord').innerHTML=`단어: <strong>${role.word}</strong>`;
+    document.getElementById('revealDesc').textContent='당신은 크루원입니다. 모두가 같은 단어를 받았는지 확인하고 임포스터를 찾으세요.';
+  }
+
+  // 10 second timer
+  clearTimeout(revealTimer);
+  const bar=document.getElementById('timerBar');
+  bar.style.transition='none'; bar.style.width='100%';
+  setTimeout(()=>{ bar.style.transition='width 10s linear'; bar.style.width='0%'; },50);
+
+  revealTimer=setTimeout(closeReveal, 10000);
+  goStep(4);
+}
+
+function closeReveal(){
+  clearTimeout(revealTimer);
+  seenSet.add(currentRevealIdx);
+  renderPlayerBtns();
+  goStep(3);
+}
+</script>
+</body>
+</html>

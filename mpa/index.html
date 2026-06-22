@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>마피아 — Game Hub</title>
+<link rel="stylesheet" href="../shared.css">
+<style>
+.step { display:none; }
+.step.active { display:block; }
+
+.role-counter-grid {
+  display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin:16px 0;
+}
+.role-counter {
+  background:var(--surface2); border:1px solid var(--border); border-radius:14px;
+  padding:14px; display:flex; flex-direction:column; gap:8px;
+}
+.role-counter-top { display:flex; align-items:center; gap:8px; }
+.role-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+.role-label { font-size:0.85rem; font-weight:600; flex:1; }
+.role-ctrl { display:flex; align-items:center; gap:8px; }
+.rc-btn {
+  width:30px; height:30px; border-radius:8px; border:1px solid var(--border);
+  background:var(--bg); color:var(--text); font-size:1.1rem; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; transition:background 0.12s;
+}
+.rc-btn:hover { background:var(--accent); }
+.rc-num { font-size:1.2rem; font-weight:700; min-width:24px; text-align:center; }
+
+.citizen-box {
+  background:var(--surface2); border:1px solid var(--border); border-radius:14px;
+  padding:14px; text-align:center; margin-top:0;
+}
+.citizen-count { font-size:2rem; font-weight:700; }
+.citizen-label { font-size:0.8rem; color:var(--muted); }
+
+.total-warn { font-size:0.82rem; color:#fabc6d; margin-top:8px; text-align:center; display:none; }
+
+.name-list { display:flex; flex-direction:column; gap:10px; margin:16px 0; }
+
+.player-btn-grid { display:flex; flex-direction:column; gap:10px; }
+.player-btn {
+  padding:16px 20px; border-radius:14px; border:1px solid var(--border);
+  background:var(--surface2); color:var(--text); font-size:1rem; font-weight:600;
+  cursor:pointer; transition:all 0.15s; text-align:left;
+  display:flex; align-items:center; gap:12px;
+}
+.player-btn:hover { background:rgba(124,109,250,0.2); border-color:var(--accent); }
+.player-btn.seen { opacity:0.38; cursor:default; }
+.player-btn.seen:hover { background:var(--surface2); border-color:var(--border); }
+.player-btn-avatar {
+  width:38px; height:38px; border-radius:10px; display:flex; align-items:center;
+  justify-content:center; font-size:1.2rem; flex-shrink:0;
+}
+
+/* Reveal */
+.reveal-card {
+  border-radius:22px; padding:36px 24px; text-align:center; margin:16px 0;
+  border:1px solid var(--border);
+}
+.reveal-card.mafia   { background:rgba(250,69,69,0.08);  border-color:rgba(250,69,69,0.3); }
+.reveal-card.police  { background:rgba(109,174,250,0.08); border-color:rgba(109,174,250,0.3); }
+.reveal-card.doctor  { background:rgba(109,250,188,0.08); border-color:rgba(109,250,188,0.3); }
+.reveal-card.citizen { background:rgba(200,200,200,0.06); border-color:var(--border); }
+
+.reveal-icon { font-size:3.5rem; margin-bottom:16px; }
+.reveal-role-name { font-family:'Space Grotesk',sans-serif; font-size:2rem; font-weight:700; margin-bottom:8px; }
+.reveal-player-name { font-size:1rem; color:var(--muted); margin-bottom:16px; }
+.reveal-desc { font-size:0.88rem; color:var(--muted); line-height:1.7; }
+
+.role-badge-sm {
+  display:inline-block; padding:3px 12px; border-radius:20px;
+  font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.08em;
+  margin-bottom:12px;
+}
+.badge-mafia   { background:rgba(250,69,69,0.15);  color:#fa4545; }
+.badge-police  { background:rgba(109,174,250,0.15); color:#6daefa; }
+.badge-doctor  { background:rgba(109,250,188,0.15); color:#6dfabc; }
+.badge-citizen { background:rgba(200,200,200,0.1);  color:#aaa; }
+
+.timer-bar-wrap { height:4px; background:var(--border); border-radius:2px; margin:16px 0 0; overflow:hidden; }
+.timer-bar { height:100%; border-radius:2px; transition:width 5s linear; }
+.timer-bar.mafia   { background:#fa4545; }
+.timer-bar.police  { background:#6daefa; }
+.timer-bar.doctor  { background:#6dfabc; }
+.timer-bar.citizen { background:var(--muted); }
+
+.seen-wrap { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.seen-chip {
+  padding:4px 12px; border-radius:8px; font-size:0.75rem; font-weight:600;
+  background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+}
+
+.summary-grid {
+  display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin:16px 0;
+}
+.summary-item {
+  background:var(--surface2); border:1px solid var(--border); border-radius:12px;
+  padding:12px; text-align:center;
+}
+.summary-num { font-size:1.6rem; font-weight:700; }
+.summary-lbl { font-size:0.72rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-header">
+    <a href="../index.html" class="back-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+      홈
+    </a>
+    <span class="page-title">마피아</span>
+  </div>
+
+  <div class="card" style="max-width:480px">
+
+    <!-- Step 1: Role counts -->
+    <div id="step1" class="step active">
+      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:20px;line-height:1.6">
+        각 역할의 인원을 설정하면 시민 수가 자동 계산됩니다.
+      </p>
+
+      <label class="label" style="margin-bottom:4px">총 인원수</label>
+      <div class="num-control" style="margin:8px 0 16px">
+        <button class="num-btn" onclick="adjTotal(-1)">−</button>
+        <span class="num-display" id="totalDisp">6</span>
+        <button class="num-btn" onclick="adjTotal(1)">+</button>
+      </div>
+
+      <div class="role-counter-grid">
+        <!-- Mafia -->
+        <div class="role-counter">
+          <div class="role-counter-top">
+            <div class="role-dot" style="background:#fa4545"></div>
+            <span class="role-label">마피아</span>
+          </div>
+          <div class="role-ctrl">
+            <button class="rc-btn" onclick="adjRole('mafia',-1)">−</button>
+            <span class="rc-num" id="mafiaDisp">1</span>
+            <button class="rc-btn" onclick="adjRole('mafia',1)">+</button>
+          </div>
+        </div>
+        <!-- Police -->
+        <div class="role-counter">
+          <div class="role-counter-top">
+            <div class="role-dot" style="background:#6daefa"></div>
+            <span class="role-label">경찰</span>
+          </div>
+          <div class="role-ctrl">
+            <button class="rc-btn" onclick="adjRole('police',-1)">−</button>
+            <span class="rc-num" id="policeDisp">1</span>
+            <button class="rc-btn" onclick="adjRole('police',1)">+</button>
+          </div>
+        </div>
+        <!-- Doctor -->
+        <div class="role-counter">
+          <div class="role-counter-top">
+            <div class="role-dot" style="background:#6dfabc"></div>
+            <span class="role-label">의사</span>
+          </div>
+          <div class="role-ctrl">
+            <button class="rc-btn" onclick="adjRole('doctor',-1)">−</button>
+            <span class="rc-num" id="doctorDisp">1</span>
+            <button class="rc-btn" onclick="adjRole('doctor',1)">+</button>
+          </div>
+        </div>
+        <!-- Citizens (auto) -->
+        <div class="citizen-box">
+          <div class="citizen-count" id="citizenDisp">3</div>
+          <div class="citizen-label">시민 (자동)</div>
+        </div>
+      </div>
+
+      <div id="totalWarn" class="total-warn">역할 수가 총 인원을 초과했습니다!</div>
+
+      <button class="btn btn-primary btn-full" style="margin-top:8px" onclick="goStep2()">이름 입력</button>
+    </div>
+
+    <!-- Step 2: Name input -->
+    <div id="step2" class="step">
+      <p style="color:var(--muted);font-size:0.88rem;margin-bottom:16px">플레이어 이름을 입력하세요.</p>
+      <div class="name-list" id="nameList"></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button class="btn btn-secondary" style="flex:1" onclick="goStep(1)">뒤로</button>
+        <button class="btn btn-primary" style="flex:1" onclick="goStep3()">역할 배분</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Reveal order -->
+    <div id="step3" class="step">
+      <p style="color:var(--muted);font-size:0.85rem;margin-bottom:12px;text-align:center">
+        자기 이름을 클릭해서 역할을 확인하세요.
+      </p>
+
+      <div class="summary-grid" id="summaryGrid"></div>
+
+      <div class="player-btn-grid" id="playerBtnGrid"></div>
+      <div class="seen-wrap" id="seenWrap"></div>
+
+      <div style="margin-top:20px;display:flex;gap:10px">
+        <button class="btn btn-secondary" style="flex:1" onclick="goStep(1)">처음으로</button>
+        <button class="btn btn-primary" style="flex:1" onclick="goStep3()">재배분</button>
+      </div>
+    </div>
+
+    <!-- Step 4: Reveal -->
+    <div id="step4" class="step">
+      <div class="reveal-card" id="revealCard">
+        <div class="role-badge-sm" id="revBadge"></div>
+        <div class="reveal-icon" id="revIcon"></div>
+        <div class="reveal-role-name" id="revRole"></div>
+        <div class="reveal-player-name" id="revPlayer"></div>
+        <div class="reveal-desc" id="revDesc"></div>
+        <div class="timer-bar-wrap"><div class="timer-bar" id="timerBar"></div></div>
+        <p style="font-size:0.72rem;color:var(--muted);margin-top:6px">5초 후 자동으로 닫힙니다</p>
+      </div>
+      <button class="btn btn-secondary btn-full" onclick="closeReveal()">확인</button>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const ROLE_INFO = {
+  mafia:   { label:'마피아', icon:'🔴', badgeClass:'badge-mafia',   cardClass:'mafia',   color:'#fa4545', desc:'당신은 마피아입니다. 정체를 숨기고 시민인 척 행동하세요. 밤에 마피아끼리 상의해 시민을 제거합니다.' },
+  police:  { label:'경찰',   icon:'🔵', badgeClass:'badge-police',  cardClass:'police',  color:'#6daefa', desc:'당신은 경찰입니다. 매 밤 한 명을 지목해 마피아인지 확인할 수 있습니다.' },
+  doctor:  { label:'의사',   icon:'🟢', badgeClass:'badge-doctor',  cardClass:'doctor',  color:'#6dfabc', desc:'당신은 의사입니다. 매 밤 한 명을 선택해 마피아의 공격으로부터 보호할 수 있습니다.' },
+  citizen: { label:'시민',   icon:'⚪', badgeClass:'badge-citizen', cardClass:'citizen', color:'#aaa',    desc:'당신은 시민입니다. 낮에 토론을 통해 마피아를 찾아 투표로 제거하세요.' },
+};
+
+let total=6, counts={mafia:1,police:1,doctor:1};
+let names=[], roles=[], seenSet=new Set();
+let revealTimer=null, currentRevealIdx=-1;
+
+function citizen(){return Math.max(0, total - counts.mafia - counts.police - counts.doctor);}
+
+function updateUI(){
+  document.getElementById('totalDisp').textContent=total;
+  document.getElementById('mafiaDisp').textContent=counts.mafia;
+  document.getElementById('policeDisp').textContent=counts.police;
+  document.getElementById('doctorDisp').textContent=counts.doctor;
+  const c=citizen();
+  document.getElementById('citizenDisp').textContent=c>=0?c:'?';
+  document.getElementById('totalWarn').style.display=c<0?'block':'none';
+}
+
+function adjTotal(d){ total=Math.max(3,Math.min(20,total+d)); updateUI(); }
+function adjRole(key,d){
+  counts[key]=Math.max(0,counts[key]+d);
+  updateUI();
+}
+
+function goStep(n){
+  document.querySelectorAll('.step').forEach(s=>s.classList.remove('active'));
+  document.getElementById('step'+n).classList.add('active');
+}
+
+function goStep2(){
+  if(citizen()<0){ alert('역할 수가 총 인원을 초과했습니다.'); return; }
+  const nl=document.getElementById('nameList'); nl.innerHTML='';
+  for(let i=0;i<total;i++){
+    const inp=document.createElement('input');
+    inp.className='input'; inp.placeholder=`플레이어 ${i+1}`;
+    inp.maxLength=12; inp.id=`nm${i}`;
+    if(names[i]) inp.value=names[i];
+    nl.appendChild(inp);
+  }
+  goStep(2);
+}
+
+function goStep3(){
+  // Read names
+  names=[];
+  for(let i=0;i<total;i++){
+    names.push(document.getElementById(`nm${i}`)?.value.trim()||`플레이어 ${i+1}`);
+  }
+
+  // Build role list
+  const roleArr=[];
+  ['mafia','police','doctor'].forEach(r=>{ for(let i=0;i<counts[r];i++) roleArr.push(r); });
+  for(let i=0;i<citizen();i++) roleArr.push('citizen');
+
+  // Shuffle
+  for(let i=roleArr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [roleArr[i],roleArr[j]]=[roleArr[j],roleArr[i]]; }
+
+  roles=names.map((n,i)=>({name:n, role:roleArr[i]}));
+  seenSet=new Set();
+  renderStep3();
+  goStep(3);
+}
+
+function renderStep3(){
+  // Summary
+  const sg=document.getElementById('summaryGrid'); sg.innerHTML='';
+  [{key:'mafia',label:'마피아'},{key:'police',label:'경찰'},{key:'doctor',label:'의사'},{key:'citizen',label:'시민'}].forEach(({key,label})=>{
+    const n=roles.filter(r=>r.role===key).length;
+    const div=document.createElement('div'); div.className='summary-item';
+    div.innerHTML=`<div class="summary-num" style="color:${ROLE_INFO[key].color}">${n}</div><div class="summary-lbl">${label}</div>`;
+    sg.appendChild(div);
+  });
+
+  // Player buttons
+  const grid=document.getElementById('playerBtnGrid'); grid.innerHTML='';
+  roles.forEach((r,i)=>{
+    const btn=document.createElement('button');
+    btn.className='player-btn'+(seenSet.has(i)?' seen':'');
+    const avatarColors=['#7c6dfa','#fa6d9a','#6dfabc','#fabc6d','#6daefa','#fa6d6d','#d06dfa','#6dfafa'];
+    const ac=avatarColors[i%avatarColors.length];
+    btn.innerHTML=`<div class="player-btn-avatar" style="background:${ac}22;border:1px solid ${ac}44;color:${ac}">${r.name[0]}</div><span>${r.name}</span>`;
+    if(!seenSet.has(i)) btn.onclick=()=>revealRole(i);
+    grid.appendChild(btn);
+  });
+
+  // Seen chips
+  const sw=document.getElementById('seenWrap'); sw.innerHTML='';
+  [...seenSet].forEach(i=>{
+    const chip=document.createElement('div'); chip.className='seen-chip';
+    chip.textContent=`${roles[i].name} 확인 완료`; sw.appendChild(chip);
+  });
+}
+
+function revealRole(idx){
+  if(seenSet.has(idx)) return;
+  currentRevealIdx=idx;
+  const r=roles[idx];
+  const info=ROLE_INFO[r.role];
+
+  document.getElementById('revBadge').className='role-badge-sm '+info.badgeClass;
+  document.getElementById('revBadge').textContent=info.label;
+  document.getElementById('revIcon').textContent=info.icon;
+  document.getElementById('revRole').textContent=info.label;
+  document.getElementById('revPlayer').textContent=r.name;
+  document.getElementById('revDesc').textContent=info.desc;
+  document.getElementById('revealCard').className='reveal-card '+info.cardClass;
+
+  const bar=document.getElementById('timerBar');
+  bar.className='timer-bar '+info.cardClass;
+  bar.style.transition='none'; bar.style.width='100%';
+  setTimeout(()=>{ bar.style.transition='width 5s linear'; bar.style.width='0%'; },50);
+
+  clearTimeout(revealTimer);
+  revealTimer=setTimeout(closeReveal, 5000);
+  goStep(4);
+}
+
+function closeReveal(){
+  clearTimeout(revealTimer);
+  seenSet.add(currentRevealIdx);
+  renderStep3();
+  goStep(3);
+}
+
+updateUI();
+</script>
+</body>
+</html>
